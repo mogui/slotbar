@@ -59,5 +59,31 @@ final class DownloadManager: NSObject, WKNavigationDelegate, WKDownloadDelegate 
                 log.error("Could not remove partial download: \(error.localizedDescription, privacy: .public)")
             }
         }
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return }
+        showFailure(nsError, filename: destination?.lastPathComponent, window: download.webView?.window)
+    }
+
+    private func showFailure(_ error: NSError, filename: String?, window: NSWindow?) {
+        // EPERM: macOS denied Slotbar access to the Downloads folder (Privacy & Security > Files and Folders).
+        let denied = (error.domain == NSPOSIXErrorDomain && error.code == Int(EPERM))
+            || (error.domain == NSCocoaErrorDomain && error.code == NSFileWriteNoPermissionError)
+        let alert = NSAlert()
+        alert.messageText = "Download failed" + (filename.map { ": \($0)" } ?? "")
+        alert.informativeText = denied
+            ? "Slotbar is not allowed to write to the Downloads folder. Allow it in System Settings > Privacy & Security > Files and Folders."
+            : error.localizedDescription
+        alert.addButton(withTitle: "OK")
+        if denied { alert.addButton(withTitle: "Open System Settings") }
+        let open = { (response: NSApplication.ModalResponse) in
+            guard denied, response == .alertSecondButtonReturn,
+                  let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") else { return }
+            NSWorkspace.shared.open(url)
+        }
+        if let window {
+            alert.beginSheetModal(for: window, completionHandler: open)
+        } else {
+            open(alert.runModal())
+        }
     }
 }
